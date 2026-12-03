@@ -1,0 +1,267 @@
+{
+  "name": "Informe Estadísticas Asistente Virtual",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "estadisticas-asistente",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a1e0c001-0000-4000-8000-000000000001",
+      "name": "Webhook Informe",
+      "webhookId": "a1e0c001-0000-4000-8000-0000000000ff"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ═══════════════════════════════════════════════════════════════\n// Code: Parámetros — valida lo que envía el HTML (GET ?fuente=...)\n// ═══════════════════════════════════════════════════════════════\n// Token opcional: si lo defines, el HTML debe enviarlo en ?token=\nconst REPORT_TOKEN = '';\n\nconst FUENTES = {\n  biblioteca: { nombre: 'Biblioteca Virtual',                         prefijos: ['biblioteca_'],                        contextos: ['3'] },\n  gth:        { nombre: 'Gestión del Talento Humano (GTH)',           prefijos: ['gth_', 'colaboradores_completo'],     contextos: ['2'] },\n  poa:        { nombre: 'Plan Operativo Anual (POA)',                 prefijos: ['poa_'],                               contextos: ['4','5','6','7','8','9','10','11'] },\n  cep:        { nombre: 'Control de Ejecución Presupuestaria (CEP)',  prefijos: ['cep_'],                               contextos: ['12'] },\n  todas:      { nombre: 'Todas las fuentes',                          prefijos: [],                                     contextos: [] },\n};\n\nconst q = $json.query || {};\nconst fail = (msg) => [{ json: { _error: true, ok: false, mensaje: msg } }];\n\nif (REPORT_TOKEN && String(q.token || '') !== REPORT_TOKEN) {\n  return fail('Token inválido o ausente.');\n}\n\nconst fuente = String(q.fuente || 'biblioteca').trim().toLowerCase();\nif (!FUENTES[fuente]) {\n  return fail(`Fuente \"${fuente}\" no válida. Valores permitidos: ${Object.keys(FUENTES).join(', ')}.`);\n}\n\nconst isDate = (s) => /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z'));\nconst hoy = new Date();\nconst iso = (d) => d.toISOString().slice(0, 10);\nconst desde = q.desde ? String(q.desde).trim() : iso(new Date(hoy.getTime() - 29 * 86400000));\nconst hasta = q.hasta ? String(q.hasta).trim() : iso(hoy);\nif (!isDate(desde) || !isDate(hasta)) return fail('Las fechas deben tener el formato AAAA-MM-DD.');\nif (desde > hasta) return fail('La fecha \"desde\" no puede ser posterior a \"hasta\".');\n\nlet top = parseInt(q.top ?? 10, 10);\nif (isNaN(top) || top < 1) top = 10;\nif (top > 50) top = 50;\n\nreturn [{ json: {\n  _error: false,\n  fuente,\n  fuente_nombre: FUENTES[fuente].nombre,\n  prefijos: FUENTES[fuente].prefijos,\n  contextos: FUENTES[fuente].contextos,\n  desde,\n  hasta,\n  top,\n} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "a1e0c001-0000-4000-8000-000000000002",
+      "name": "Code: Parámetros"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "param_error_check",
+              "leftValue": "={{ $json._error }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "a1e0c001-0000-4000-8000-000000000003",
+      "name": "¿Parámetros inválidos?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT table_schema, table_name, column_name, data_type\nFROM information_schema.columns\nWHERE (table_schema = 'public' AND table_name = 'session_query')\n   OR (table_schema = 'warehouse' AND table_name IN ('query_cache', 'biblioteca_contexto'))\nORDER BY table_schema, table_name, ordinal_position",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        660,
+        100
+      ],
+      "id": "a1e0c001-0000-4000-8000-000000000004",
+      "name": "Detectar Esquema",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "iMbgjNlAcHJFyA1q",
+          "name": "Postgres account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ═══════════════════════════════════════════════════════════════\n// Code: Construir SQL — arma UNA consulta que devuelve el informe\n// completo como JSON. Se adapta a las columnas que existen realmente\n// (detectadas en information_schema) para no usar columnas inventadas.\n// ═══════════════════════════════════════════════════════════════\nconst p = $('Code: Parámetros').first().json;\nconst cols = $input.all().map(i => i.json).filter(c => c && c.table_name);\nconst colsOf = (schema, table) => cols.filter(c => c.table_schema === schema && c.table_name === table);\nconst has = (list, name) => list.some(c => c.column_name === name);\n\nconst sqCols  = colsOf('public', 'session_query');\nconst qcCols  = colsOf('warehouse', 'query_cache');\nconst bibCols = colsOf('warehouse', 'biblioteca_contexto');\nconst advertencias = [];\n\n// Busca una columna de fecha (timestamp/date) para poder filtrar y agrupar por tiempo\nconst PREF = ['created_at','fecha_creacion','fecha','fecha_registro','created','inserted_at','timestamp','date'];\nconst pickDate = (list) => {\n  const dates = list.filter(c => /timestamp|date/i.test(c.data_type) && c.column_name !== 'expires_at');\n  for (const n of PREF) { const f = dates.find(c => c.column_name === n); if (f) return f; }\n  return dates[0] || null;\n};\nconst dateExpr = (c) => !c ? 'NULL::timestamp'\n  : /with time zone/i.test(c.data_type) ? `(\"${c.column_name}\" AT TIME ZONE 'America/Santo_Domingo')`\n  : `\"${c.column_name}\"::timestamp`;\nconst rangeFilter = (expr) => `AND ${expr} >= DATE '${p.desde}' AND ${expr} < DATE '${p.hasta}' + 1`;\n\n// ── Filtros por fuente (valores fijos de la lista blanca de Parámetros) ──\nconst srcFilter = p.prefijos.length\n  ? p.prefijos.map(x => `position('${x}' in lower(query)) > 0`).join(' OR ')\n  : 'true';\nconst ctxFilter = p.contextos.length\n  ? `string_to_array(split_part(cache_key, '::', 1), ';') && ARRAY[${p.contextos.map(c => `'${c}'`).join(',')}]::text[]`\n  : 'true';\n\n// ── CTE de consultas registradas (public.session_query) ──\nlet sqCTE;\nconst sqDate = pickDate(sqCols);\nif (sqCols.length && has(sqCols, 'query')) {\n  const f = dateExpr(sqDate);\n  sqCTE = `SELECT ROW_NUMBER() OVER () AS rid, query AS q_raw, lower(query) AS q, ${f} AS f\n    FROM public.session_query\n    WHERE query IS NOT NULL AND query <> '' AND (${srcFilter}) ${sqDate ? rangeFilter(f) : ''}`;\n  if (!sqDate) advertencias.push('public.session_query no tiene columna de fecha: no se puede filtrar por periodo ni agrupar por día/hora. Sugerencia: ALTER TABLE public.session_query ADD COLUMN created_at timestamptz DEFAULT now();');\n} else {\n  sqCTE = `SELECT NULL::bigint AS rid, NULL::text AS q_raw, NULL::text AS q, NULL::timestamp AS f WHERE false`;\n  advertencias.push('No se encontró la tabla public.session_query.');\n}\n\n// ── CTE de preguntas en caché (warehouse.query_cache) ──\nlet qcCTE;\nconst qcDate = pickDate(qcCols);\nif (qcCols.length && has(qcCols, 'cache_key')) {\n  const f = dateExpr(qcDate);\n  const hits = has(qcCols, 'hit_count') ? 'COALESCE(hit_count, 0)' : '0';\n  const exp  = has(qcCols, 'expires_at') ? 'expires_at' : 'NULL::timestamptz';\n  qcCTE = `SELECT split_part(cache_key, '::', 1) AS ctx, split_part(cache_key, '::', 2) AS pregunta,\n      ${hits} AS hits, ${exp} AS expira, ${f} AS f\n    FROM warehouse.query_cache\n    WHERE (${ctxFilter}) ${qcDate ? rangeFilter(f) : ''}`;\n  if (!qcDate) advertencias.push('warehouse.query_cache no tiene columna de fecha: las preguntas frecuentes incluyen todo el histórico guardado, no solo el periodo.');\n} else {\n  qcCTE = `SELECT NULL::text AS ctx, NULL::text AS pregunta, 0 AS hits, NULL::timestamptz AS expira, NULL::timestamp AS f WHERE false`;\n  advertencias.push('No se encontró la tabla warehouse.query_cache.');\n}\n\nconst agg = (inner, order) => `(SELECT COALESCE(json_agg(x ${order ? 'ORDER BY ' + order : ''}), '[]'::json) FROM (${inner}) x)`;\n\n// ── Sección específica de la Biblioteca ──\nlet bibSection = `NULL::json`;\nif (p.fuente === 'biblioteca') {\n  if (bibCols.length) {\n    const act = has(bibCols, 'contexto_actualizado') ? 'contexto_actualizado' : 'NULL::timestamp';\n    bibSection = `json_build_object(\n      'total_paginas', (SELECT COUNT(*) FROM warehouse.biblioteca_contexto),\n      'ultima_actualizacion', (SELECT MAX(${act}) FROM warehouse.biblioteca_contexto),\n      'paginas_consultadas', ${agg(`\n        SELECT b.contexto_titulo AS titulo, b.contexto_url AS url, COUNT(DISTINCT t.rid) AS consultas\n        FROM warehouse.biblioteca_contexto b\n        JOIN sq_terms t ON unaccent(lower(COALESCE(b.contexto_keywords,'') || ' ' || COALESCE(b.contexto_titulo,''))) LIKE '%' || t.term || '%'\n        GROUP BY b.id, b.contexto_titulo, b.contexto_url\n        ORDER BY consultas DESC LIMIT ${p.top}`, 'x.consultas DESC')},\n      'paginas_sin_consultas', (\n        SELECT COUNT(*) FROM warehouse.biblioteca_contexto b\n        WHERE NOT EXISTS (SELECT 1 FROM sq_terms t\n          WHERE unaccent(lower(COALESCE(b.contexto_keywords,'') || ' ' || COALESCE(b.contexto_titulo,''))) LIKE '%' || t.term || '%')),\n      'paginas_recientes', ${agg(`\n        SELECT contexto_titulo AS titulo, contexto_url AS url, ${act} AS actualizado\n        FROM warehouse.biblioteca_contexto ORDER BY ${act} DESC NULLS LAST LIMIT ${p.top}`, 'x.actualizado DESC NULLS LAST')}\n    )`;\n  } else {\n    advertencias.push('No se encontró la tabla warehouse.biblioteca_contexto.');\n  }\n}\n\nconst sql = `WITH sq AS (\n  ${sqCTE}\n),\nsq_terms AS (\n  SELECT DISTINCT sq.rid, unaccent(lower(trim(m[1]))) AS term\n  FROM sq, regexp_matches(sq.q_raw, 'LIKE\\\\s+''%([^%'']{3,})%''', 'gi') AS m\n),\nsq_tables AS (\n  SELECT DISTINCT sq.rid, m[1] AS tabla\n  FROM sq, regexp_matches(sq.q, 'warehouse\\\\.\"?([a-z0-9_]+)\"?', 'g') AS m\n),\nqc AS (\n  ${qcCTE}\n)\nSELECT json_build_object(\n  'resumen', json_build_object(\n    'total_consultas',       (SELECT COUNT(*) FROM sq),\n    'primera_consulta',      (SELECT MIN(f) FROM sq),\n    'ultima_consulta',       (SELECT MAX(f) FROM sq),\n    'dias_con_actividad',    (SELECT COUNT(DISTINCT f::date) FROM sq WHERE f IS NOT NULL),\n    'terminos_distintos',    (SELECT COUNT(DISTINCT term) FROM sq_terms),\n    'preguntas_en_cache',    (SELECT COUNT(*) FROM qc),\n    'reutilizaciones_cache', (SELECT COALESCE(SUM(hits), 0) FROM qc),\n    'cache_vigente',         (SELECT COUNT(*) FROM qc WHERE expira > NOW())\n  ),\n  'por_dia', ${agg(`SELECT f::date AS dia, COUNT(*) AS total FROM sq WHERE f IS NOT NULL GROUP BY 1`, 'x.dia')},\n  'por_hora', ${agg(`SELECT EXTRACT(HOUR FROM f)::int AS hora, COUNT(*) AS total FROM sq WHERE f IS NOT NULL GROUP BY 1`, 'x.hora')},\n  'por_dia_semana', ${agg(`SELECT EXTRACT(ISODOW FROM f)::int AS dia, COUNT(*) AS total FROM sq WHERE f IS NOT NULL GROUP BY 1`, 'x.dia')},\n  'top_terminos', ${agg(`SELECT term AS termino, COUNT(DISTINCT rid) AS total FROM sq_terms GROUP BY term ORDER BY total DESC LIMIT ${p.top}`, 'x.total DESC')},\n  'top_tablas', ${agg(`SELECT tabla, COUNT(DISTINCT rid) AS total FROM sq_tables GROUP BY tabla ORDER BY total DESC LIMIT ${p.top}`, 'x.total DESC')},\n  'top_preguntas', ${agg(`SELECT pregunta, COUNT(*) AS veces, SUM(hits) AS reutilizaciones, COUNT(*) + SUM(hits) AS total\n      FROM qc WHERE pregunta <> '' GROUP BY pregunta ORDER BY total DESC LIMIT ${p.top}`, 'x.total DESC')},\n  'por_contexto', ${agg(`SELECT ctx AS contexto_id, COUNT(*) AS preguntas, SUM(hits) AS reutilizaciones FROM qc GROUP BY ctx`, 'x.preguntas DESC')},\n  'biblioteca', ${bibSection}\n) AS informe`;\n\nreturn [{ json: {\n  sql,\n  meta: {\n    fuente: p.fuente,\n    fuente_nombre: p.fuente_nombre,\n    desde: p.desde,\n    hasta: p.hasta,\n    top: p.top,\n    columna_fecha_consultas: sqDate ? sqDate.column_name : null,\n    columna_fecha_cache: qcDate ? qcDate.column_name : null,\n    advertencias,\n  },\n} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        100
+      ],
+      "id": "a1e0c001-0000-4000-8000-000000000005",
+      "name": "Code: Construir SQL"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1100,
+        100
+      ],
+      "id": "a1e0c001-0000-4000-8000-000000000006",
+      "name": "Ejecutar Informe",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "iMbgjNlAcHJFyA1q",
+          "name": "Postgres account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ═══════════════════════════════════════════════════════════════\n// Code: Formatear Informe — empaqueta la respuesta para el HTML\n// ═══════════════════════════════════════════════════════════════\nconst meta = $('Code: Construir SQL').first().json.meta;\nconst row = $input.first().json || {};\n\nif (row.error) {\n  return [{ json: {\n    ok: false,\n    mensaje: 'Error al consultar la base de datos: ' + String(row.error.message || row.error),\n    meta,\n  } }];\n}\n\nlet informe = row.informe;\nif (typeof informe === 'string') {\n  try { informe = JSON.parse(informe); } catch (e) { informe = null; }\n}\nif (!informe) {\n  return [{ json: { ok: false, mensaje: 'La consulta no devolvió datos.', meta } }];\n}\n\nreturn [{ json: {\n  ok: true,\n  generado_en: new Date().toISOString(),\n  meta,\n  informe,\n} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        100
+      ],
+      "id": "a1e0c001-0000-4000-8000-000000000007",
+      "name": "Code: Formatear Informe"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              },
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        0
+      ],
+      "id": "a1e0c001-0000-4000-8000-000000000008",
+      "name": "Responder Informe"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook Informe": {
+      "main": [
+        [
+          {
+            "node": "Code: Parámetros",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Parámetros": {
+      "main": [
+        [
+          {
+            "node": "¿Parámetros inválidos?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Parámetros inválidos?": {
+      "main": [
+        [
+          {
+            "node": "Responder Informe",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Detectar Esquema",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detectar Esquema": {
+      "main": [
+        [
+          {
+            "node": "Code: Construir SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Construir SQL": {
+      "main": [
+        [
+          {
+            "node": "Ejecutar Informe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ejecutar Informe": {
+      "main": [
+        [
+          {
+            "node": "Code: Formatear Informe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Formatear Informe": {
+      "main": [
+        [
+          {
+            "node": "Responder Informe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

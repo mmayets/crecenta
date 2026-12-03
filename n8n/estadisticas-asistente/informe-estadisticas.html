@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Informe Asistente Virtual</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --surface: #ffffff; --surface-2: #f0f2f5; --border: #dde1e7;
+    --text: #1b2230; --muted: #5d6675; --accent: #1f5fbf; --accent-soft: #dce8fa;
+    --bar: #2f6fd0; --bar-2: #8fb3ea; --warn-bg: #fff6dd; --warn-text: #7a5600; --warn-border: #f0d68a;
+    --on-accent: #ffffff; --err-bg: #fde8e8; --err-text: #8f1d1d; --err-border: #f1b5b5;
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12161d; --surface: #1a2029; --surface-2: #222a35; --border: #2f3946;
+      --text: #e6eaf0; --muted: #9aa4b2; --accent: #7fb0ff; --accent-soft: #23354f;
+      --bar: #5d95ec; --bar-2: #34527e; --warn-bg: #3a3118; --warn-text: #f1d48a; --warn-border: #5c4c1f;
+      --on-accent: #0d1524; --err-bg: #3d1d1d; --err-text: #f6b4b4; --err-border: #6a2c2c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
+  header.top h1 { margin: 0 0 4px; font-size: 1.5rem; }
+  header.top p { margin: 0; color: var(--muted); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; }
+  .controls { margin: 20px 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); align-items: end; }
+  .controls .wide { grid-column: 1 / -1; }
+  label { display: block; font-size: .82rem; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+  input, select { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface); color: var(--text); font: inherit; }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; grid-column: 1 / -1; }
+  button { font: inherit; font-weight: 600; padding: 9px 16px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  button:disabled { opacity: .6; cursor: progress; }
+  .status { margin: 12px 0; padding: 10px 14px; border-radius: 8px; border: 1px solid; }
+  .status.warn { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-border); }
+  .status.err { background: var(--err-bg); color: var(--err-text); border-color: var(--err-border); }
+  .status.info { background: var(--accent-soft); color: var(--text); border-color: var(--border); }
+  .status ul { margin: 4px 0 0; padding-left: 18px; }
+  .report-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-end; margin: 28px 0 14px; }
+  .report-head h2 { margin: 0; font-size: 1.3rem; }
+  .report-head .sub { color: var(--muted); font-size: .9rem; }
+  .kpis { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+  .kpi .v { font-size: 1.7rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .kpi .l { color: var(--muted); font-size: .85rem; }
+  .grid2 { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); margin-top: 14px; }
+  .section { margin-top: 14px; }
+  .card h3 { margin: 0 0 12px; font-size: 1rem; }
+  .card h3 small { font-weight: 400; color: var(--muted); }
+  .chart svg { width: 100%; height: auto; display: block; }
+  .chart text { fill: var(--muted); font-size: 11px; }
+  .chart .grid line { stroke: var(--border); }
+  .chart rect.b { fill: var(--bar); }
+  .chart rect.b:hover { fill: var(--accent); }
+  .hbars { display: grid; gap: 8px; }
+  .hbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; font-size: .9rem; }
+  .hbar .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hbar .c { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .hbar .track { grid-column: 1 / -1; height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+  .hbar .fill { height: 100%; background: var(--bar); border-radius: 4px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .02em; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  a { color: var(--accent); word-break: break-all; }
+  .empty { color: var(--muted); font-style: italic; }
+  .hidden { display: none !important; }
+  footer { margin-top: 28px; color: var(--muted); font-size: .8rem; }
+  @media print {
+    body { background: #fff; color: #000; }
+    .no-print { display: none !important; }
+    .card { break-inside: avoid; border-color: #bbb; }
+    .wrap { padding: 0; max-width: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top no-print">
+    <h1>Estadísticas de uso del Asistente Virtual</h1>
+    <p>Genera un informe consultando el flujo de n8n. Por defecto muestra la Biblioteca Virtual.</p>
+  </header>
+
+  <form id="form" class="card controls no-print" autocomplete="off">
+    <div class="wide">
+      <label for="url">URL del webhook de n8n</label>
+      <input id="url" type="url" required placeholder="https://tu-n8n/webhook/estadisticas-asistente">
+    </div>
+    <div>
+      <label for="fuente">Fuente</label>
+      <select id="fuente">
+        <option value="biblioteca" selected>Biblioteca Virtual</option>
+        <option value="gth">Gestión del Talento Humano (GTH)</option>
+        <option value="poa">Plan Operativo Anual (POA)</option>
+        <option value="cep">Control de Ejecución Presupuestaria (CEP)</option>
+        <option value="todas">Todas las fuentes</option>
+      </select>
+    </div>
+    <div>
+      <label for="desde">Desde</label>
+      <input id="desde" type="date" required>
+    </div>
+    <div>
+      <label for="hasta">Hasta</label>
+      <input id="hasta" type="date" required>
+    </div>
+    <div>
+      <label for="top">Elementos en rankings</label>
+      <select id="top">
+        <option>5</option><option selected>10</option><option>20</option><option>50</option>
+      </select>
+    </div>
+    <div>
+      <label for="token">Token (opcional)</label>
+      <input id="token" type="password" placeholder="Solo si el flujo lo exige">
+    </div>
+    <div class="btns">
+      <button type="submit" class="primary" id="btnGen">Generar informe</button>
+      <button type="button" id="btnDemo">Ver ejemplo</button>
+      <button type="button" id="btnPrint" disabled>Imprimir / PDF</button>
+      <button type="button" id="btnCsv" disabled>Descargar CSV</button>
+      <button type="button" id="btnJson" disabled>Descargar JSON</button>
+    </div>
+  </form>
+
+  <div id="status" aria-live="polite"></div>
+  <main id="report" class="hidden"></main>
+  <footer>Las consultas registradas provienen de <code>public.session_query</code> (preguntas que generaron SQL) y las preguntas frecuentes de <code>warehouse.query_cache</code>.</footer>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const STORE_KEY = 'informe-asistente-config';
+  const CTX = {
+    '1': 'General', '2': 'GTH', '3': 'Biblioteca Virtual', '12': 'CEP',
+    '4': 'POA · Asuntos Rectorales', '5': 'POA · Comunicación y Vinculación',
+    '6': 'POA · Administrativa y Financiera', '7': 'POA · Investigación y Posgrado',
+    '8': 'POA · Planificación, Innovación y Calidad', '9': 'POA · Tecnología de la Información',
+    '10': 'POA · Académica', '11': 'POA · Secretaría General',
+  };
+  const DIAS = ['', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+  let current = null;
+
+  // ── utilidades ──
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (n) => Number(n || 0).toLocaleString('es-DO');
+  const isoDate = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const fmtDate = (s, withTime) => {
+    if (!s) return '—';
+    const d = new Date(String(s).length === 10 ? s + 'T00:00:00' : s);
+    if (isNaN(d)) return esc(s);
+    return d.toLocaleString('es-DO', withTime
+      ? { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }
+      : { day: '2-digit', month: 'short', year: 'numeric' });
+  };
+  const ctxName = (c) => String(c || '').split(';').map((p) => CTX[p] || p).join(' + ') || '—';
+  const safeUrl = (u) => /^https?:\/\//i.test(u || '') ? u : null;
+
+  const store = {
+    get() { try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch (e) { return {}; } },
+    set(v) { try { localStorage.setItem(STORE_KEY, JSON.stringify(v)); } catch (e) { /* sin almacenamiento */ } },
+  };
+
+  function setStatus(kind, html) {
+    $('status').innerHTML = html ? `<div class="status ${kind}">${html}</div>` : '';
+  }
+
+  // ── gráficos ──
+  function barChart(items, opts = {}) {
+    if (!items.length || items.every((i) => !i.v)) return '<p class="empty">Sin datos con fecha para este periodo.</p>';
+    const W = opts.width || 520, H = opts.height || 220, padL = 36, padB = 34, padT = 10, padR = 6;
+    const max = Math.max(...items.map((i) => i.v), 1);
+    const steps = 4, stepVal = Math.max(1, Math.ceil(max / steps));
+    const top = stepVal * steps;
+    const cw = (W - padL - padR) / items.length;
+    const bw = Math.max(2, cw * 0.72);
+    const y = (v) => padT + (H - padT - padB) * (1 - v / top);
+    const every = Math.ceil(items.length / (opts.maxLabels || 12));
+    let g = '<g class="grid">';
+    for (let s = 0; s <= steps; s++) {
+      const v = stepVal * s, yy = y(v);
+      g += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}"/><text x="${padL - 6}" y="${yy + 4}" text-anchor="end">${num(v)}</text>`;
+    }
+    g += '</g>';
+    let bars = '';
+    items.forEach((it, i) => {
+      const x = padL + i * cw + (cw - bw) / 2, yy = y(it.v), h = Math.max(0, H - padB - yy);
+      bars += `<rect class="b" x="${x.toFixed(1)}" y="${yy.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="2"><title>${esc(it.title || it.label)}: ${num(it.v)}</title></rect>`;
+      if (i % every === 0) bars += `<text x="${(x + bw / 2).toFixed(1)}" y="${H - padB + 16}" text-anchor="middle">${esc(it.label)}</text>`;
+    });
+    return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.aria || 'Gráfico')}">${g}${bars}</svg></div>`;
+  }
+
+  function hbars(items, nameKey, valKey) {
+    if (!items || !items.length) return '<p class="empty">Sin datos.</p>';
+    const max = Math.max(...items.map((i) => Number(i[valKey]) || 0), 1);
+    return '<div class="hbars">' + items.map((i) => {
+      const v = Number(i[valKey]) || 0;
+      return `<div class="hbar"><span class="n" title="${esc(i[nameKey])}">${esc(i[nameKey])}</span><span class="c">${num(v)}</span>
+        <div class="track"><div class="fill" style="width:${(v / max * 100).toFixed(1)}%"></div></div></div>`;
+    }).join('') + '</div>';
+  }
+
+  function table(cols, rows) {
+    if (!rows || !rows.length) return '<p class="empty">Sin datos.</p>';
+    return `<div class="table-wrap"><table><thead><tr>${cols.map((c) => `<th class="${c.num ? 'num' : ''}">${esc(c.label)}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td class="${c.num ? 'num' : ''}">${c.render ? c.render(r) : esc(r[c.key])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
+
+  const link = (r) => {
+    const u = safeUrl(r.url);
+    return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(r.titulo || u)}</a>` : esc(r.titulo || '—');
+  };
+
+  // ── series ──
+  function dailySeries(rows, desde, hasta) {
+    const map = new Map((rows || []).map((r) => [String(r.dia).slice(0, 10), Number(r.total) || 0]));
+    const out = [];
+    const start = new Date(desde + 'T00:00:00'), end = new Date(hasta + 'T00:00:00');
+    const days = Math.round((end - start) / 86400000);
+    if (days >= 0 && days <= 400) {
+      for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+        const k = isoDate(d);
+        out.push({ label: d.toLocaleDateString('es-DO', { day: '2-digit', month: 'short' }), title: fmtDate(k), v: map.get(k) || 0 });
+      }
+      return out;
+    }
+    return [...map.entries()].map(([k, v]) => ({ label: k.slice(5), title: fmtDate(k), v }));
+  }
+  const hourSeries = (rows) => {
+    const m = new Map((rows || []).map((r) => [Number(r.hora), Number(r.total) || 0]));
+    return Array.from({ length: 24 }, (_, h) => ({ label: String(h).padStart(2, '0'), title: `${String(h).padStart(2, '0')}:00`, v: m.get(h) || 0 }));
+  };
+  const weekSeries = (rows) => {
+    const m = new Map((rows || []).map((r) => [Number(r.dia), Number(r.total) || 0]));
+    return [1, 2, 3, 4, 5, 6, 7].map((d) => ({ label: DIAS[d].slice(0, 3), title: DIAS[d], v: m.get(d) || 0 }));
+  };
+
+  // ── render ──
+  function render(data) {
+    current = data;
+    const m = data.meta || {}, inf = data.informe || {}, r = inf.resumen || {};
+    const adv = m.advertencias || [];
+    setStatus(adv.length ? 'warn' : '', adv.length ? `<strong>Avisos del flujo:</strong><ul>${adv.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : '');
+
+    const reuse = Number(r.preguntas_en_cache) ? (Number(r.reutilizaciones_cache) / Number(r.preguntas_en_cache)) : 0;
+    const kpis = [
+      ['Consultas a datos', num(r.total_consultas)],
+      ['Días con actividad', num(r.dias_con_actividad)],
+      ['Preguntas distintas en caché', num(r.preguntas_en_cache)],
+      ['Respuestas reutilizadas', num(r.reutilizaciones_cache)],
+      ['Reutilización media', reuse.toLocaleString('es-DO', { maximumFractionDigits: 1 })],
+      ['Términos buscados', num(r.terminos_distintos)],
+    ];
+
+    let html = `
+      <div class="report-head">
+        <div>
+          <h2>Informe de uso · ${esc(m.fuente_nombre || m.fuente)}</h2>
+          <div class="sub">Periodo: ${fmtDate(m.desde)} – ${fmtDate(m.hasta)} · Generado: ${fmtDate(data.generado_en, true)}</div>
+        </div>
+        <div class="sub">Primera consulta: ${fmtDate(r.primera_consulta, true)}<br>Última consulta: ${fmtDate(r.ultima_consulta, true)}</div>
+      </div>
+      <div class="kpis">${kpis.map(([l, v]) => `<div class="card kpi"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join('')}</div>
+
+      <div class="card section"><h3>Consultas por día</h3>${barChart(dailySeries(inf.por_dia, m.desde, m.hasta), { aria: 'Consultas por día', maxLabels: 15, width: 1060, height: 240 })}</div>
+
+      <div class="grid2">
+        <div class="card"><h3>Por hora del día <small>(hora de Santo Domingo)</small></h3>${barChart(hourSeries(inf.por_hora), { aria: 'Consultas por hora', maxLabels: 12 })}</div>
+        <div class="card"><h3>Por día de la semana</h3>${barChart(weekSeries(inf.por_dia_semana), { aria: 'Consultas por día de la semana' })}</div>
+      </div>
+
+      <div class="grid2">
+        <div class="card"><h3>Términos más buscados</h3>${hbars(inf.top_terminos, 'termino', 'total')}</div>
+        <div class="card"><h3>Tablas más consultadas</h3>${hbars(inf.top_tablas, 'tabla', 'total')}</div>
+      </div>
+
+      <div class="card section"><h3>Preguntas más frecuentes <small>(caché de respuestas)</small></h3>
+        ${table([
+          { label: 'Pregunta', key: 'pregunta' },
+          { label: 'Veces', key: 'veces', num: true, render: (x) => num(x.veces) },
+          { label: 'Reutilizada', key: 'reutilizaciones', num: true, render: (x) => num(x.reutilizaciones) },
+          { label: 'Total', key: 'total', num: true, render: (x) => `<strong>${num(x.total)}</strong>` },
+        ], inf.top_preguntas)}
+      </div>`;
+
+    if (m.fuente === 'todas' || (inf.por_contexto || []).length > 1) {
+      html += `<div class="card section"><h3>Uso por contexto</h3>
+        ${table([
+          { label: 'Contexto', render: (x) => `${esc(ctxName(x.contexto_id))} <small style="color:var(--muted)">(${esc(x.contexto_id)})</small>` },
+          { label: 'Preguntas', num: true, render: (x) => num(x.preguntas) },
+          { label: 'Reutilizaciones', num: true, render: (x) => num(x.reutilizaciones) },
+        ], inf.por_contexto)}</div>`;
+    }
+
+    const b = inf.biblioteca;
+    if (b) {
+      html += `
+        <div class="kpis section">
+          <div class="card kpi"><div class="v">${num(b.total_paginas)}</div><div class="l">Páginas en la base de la biblioteca</div></div>
+          <div class="card kpi"><div class="v">${num((b.total_paginas || 0) - (b.paginas_sin_consultas || 0))}</div><div class="l">Páginas relacionadas con consultas</div></div>
+          <div class="card kpi"><div class="v">${num(b.paginas_sin_consultas)}</div><div class="l">Páginas sin consultas en el periodo</div></div>
+          <div class="card kpi"><div class="v" style="font-size:1.1rem">${fmtDate(b.ultima_actualizacion, true)}</div><div class="l">Última actualización del contenido</div></div>
+        </div>
+        <div class="grid2">
+          <div class="card"><h3>Páginas más consultadas</h3>
+            ${table([{ label: 'Página', render: link }, { label: 'Consultas', num: true, render: (x) => num(x.consultas) }], b.paginas_consultadas)}</div>
+          <div class="card"><h3>Contenido actualizado recientemente</h3>
+            ${table([{ label: 'Página', render: link }, { label: 'Actualizado', render: (x) => fmtDate(x.actualizado, true) }], b.paginas_recientes)}</div>
+        </div>`;
+    }
+
+    $('report').innerHTML = html;
+    $('report').classList.remove('hidden');
+    ['btnPrint', 'btnCsv', 'btnJson'].forEach((id) => { $(id).disabled = false; });
+  }
+
+  // ── petición a n8n ──
+  async function generar(ev) {
+    ev.preventDefault();
+    const cfg = { url: $('url').value.trim(), fuente: $('fuente').value, desde: $('desde').value, hasta: $('hasta').value, top: $('top').value, token: $('token').value };
+    if (cfg.desde > cfg.hasta) { setStatus('err', 'La fecha <strong>Desde</strong> no puede ser posterior a <strong>Hasta</strong>.'); return; }
+    store.set({ url: cfg.url, fuente: cfg.fuente, top: cfg.top });
+
+    let u;
+    try { u = new URL(cfg.url); } catch (e) { setStatus('err', 'La URL del webhook no es válida.'); return; }
+    u.searchParams.set('fuente', cfg.fuente);
+    u.searchParams.set('desde', cfg.desde);
+    u.searchParams.set('hasta', cfg.hasta);
+    u.searchParams.set('top', cfg.top);
+    if (cfg.token) u.searchParams.set('token', cfg.token);
+
+    const btn = $('btnGen');
+    btn.disabled = true; btn.textContent = 'Generando…';
+    setStatus('info', 'Consultando n8n…');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 90000);
+    try {
+      const res = await fetch(u.toString(), { method: 'GET', signal: ctrl.signal, headers: { Accept: 'application/json' } });
+      const text = await res.text();
+      let data;
+      try { data = JSON.parse(text); } catch (e) { throw new Error(`Respuesta no válida (HTTP ${res.status}): ${text.slice(0, 200)}`); }
+      if (Array.isArray(data)) data = data[0];
+      if (!res.ok || !data || data.ok === false) throw new Error(data && data.mensaje ? data.mensaje : `HTTP ${res.status}`);
+      render(data);
+    } catch (e) {
+      const msg = e.name === 'AbortError' ? 'n8n tardó demasiado en responder.'
+        : e instanceof TypeError ? 'No se pudo conectar con n8n. Verifica la URL, que el flujo esté activo y que el webhook permita CORS (Allowed Origins = *).'
+        : e.message;
+      setStatus('err', esc(msg));
+    } finally {
+      clearTimeout(timer);
+      btn.disabled = false; btn.textContent = 'Generar informe';
+    }
+  }
+
+  // ── exportaciones ──
+  function download(name, content, type) {
+    const blob = new Blob([content], { type });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  const fileBase = () => `informe-asistente-${current.meta.fuente}-${current.meta.desde}_${current.meta.hasta}`;
+
+  function toCsv() {
+    const inf = current.informe || {}, rows = [['seccion', 'elemento', 'valor', 'detalle']];
+    const add = (s, e, v, d = '') => rows.push([s, e, v, d]);
+    Object.entries(inf.resumen || {}).forEach(([k, v]) => add('resumen', k, v ?? ''));
+    (inf.por_dia || []).forEach((r) => add('por_dia', String(r.dia).slice(0, 10), r.total));
+    (inf.por_hora || []).forEach((r) => add('por_hora', r.hora, r.total));
+    (inf.por_dia_semana || []).forEach((r) => add('por_dia_semana', DIAS[r.dia] || r.dia, r.total));
+    (inf.top_terminos || []).forEach((r) => add('top_terminos', r.termino, r.total));
+    (inf.top_tablas || []).forEach((r) => add('top_tablas', r.tabla, r.total));
+    (inf.top_preguntas || []).forEach((r) => add('top_preguntas', r.pregunta, r.total, `veces=${r.veces}; reutilizaciones=${r.reutilizaciones}`));
+    (inf.por_contexto || []).forEach((r) => add('por_contexto', ctxName(r.contexto_id), r.preguntas, `reutilizaciones=${r.reutilizaciones}`));
+    const b = inf.biblioteca;
+    if (b) {
+      add('biblioteca', 'total_paginas', b.total_paginas);
+      add('biblioteca', 'paginas_sin_consultas', b.paginas_sin_consultas);
+      add('biblioteca', 'ultima_actualizacion', b.ultima_actualizacion || '');
+      (b.paginas_consultadas || []).forEach((r) => add('paginas_consultadas', r.titulo, r.consultas, r.url || ''));
+      (b.paginas_recientes || []).forEach((r) => add('paginas_recientes', r.titulo, r.actualizado || '', r.url || ''));
+    }
+    const cell = (v) => { const s = String(v ?? ''); return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    return '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n');
+  }
+
+  // ── datos de ejemplo ──
+  function demo() {
+    const desde = $('desde').value, hasta = $('hasta').value;
+    const por_dia = [];
+    const start = new Date(desde + 'T00:00:00'), end = new Date(hasta + 'T00:00:00');
+    let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+      const wk = d.getDay() === 0 || d.getDay() === 6;
+      por_dia.push({ dia: isoDate(d), total: Math.round((wk ? 4 : 14) + rnd() * 12) });
+    }
+    const total = por_dia.reduce((a, b) => a + b.total, 0);
+    const curve = [1, 0, 0, 0, 0, 1, 3, 9, 18, 22, 20, 15, 11, 14, 19, 21, 17, 13, 16, 24, 27, 19, 10, 4];
+    const cs = curve.reduce((a, b) => a + b, 0);
+    render({
+      ok: true, generado_en: new Date().toISOString(),
+      meta: { fuente: 'biblioteca', fuente_nombre: 'Biblioteca Virtual (ejemplo)', desde, hasta, advertencias: ['Datos de ejemplo: no provienen de n8n.'] },
+      informe: {
+        resumen: { total_consultas: total, primera_consulta: desde + 'T07:12:00', ultima_consulta: hasta + 'T21:40:00', dias_con_actividad: por_dia.length, terminos_distintos: 38, preguntas_en_cache: 142, reutilizaciones_cache: 391, cache_vigente: 27 },
+        por_dia,
+        por_hora: curve.map((c, h) => ({ hora: h, total: Math.round(total * c / cs) })),
+        por_dia_semana: [[1, 19], [2, 21], [3, 20], [4, 18], [5, 14], [6, 5], [7, 3]].map(([dia, p]) => ({ dia, total: Math.round(total * p / 100) })),
+        top_terminos: [['horario', 96], ['prestamo', 71], ['ebsco', 58], ['tesis', 44], ['apa', 39], ['acceso', 31], ['catalogo', 27], ['mision', 12]].map(([termino, t]) => ({ termino, total: t })),
+        top_tablas: [{ tabla: 'biblioteca_contexto', total }],
+        top_preguntas: [['cual es el horario de la biblioteca', 4, 61], ['como accedo a ebsco', 3, 40], ['como solicito un prestamo', 2, 33], ['como citar en formato apa', 2, 25], ['donde encuentro tesis de grado', 1, 18]]
+          .map(([pregunta, veces, re]) => ({ pregunta, veces, reutilizaciones: re, total: veces + re })),
+        por_contexto: [{ contexto_id: '3', preguntas: 118, reutilizaciones: 340 }, { contexto_id: '1;3', preguntas: 24, reutilizaciones: 51 }],
+        biblioteca: {
+          total_paginas: 46, ultima_actualizacion: hasta + 'T06:00:00', paginas_sin_consultas: 19,
+          paginas_consultadas: [['Horario de atención', 96], ['Bases de datos suscritas', 71], ['Servicio de préstamo', 64], ['Repositorio de tesis', 44], ['Guía de estilo APA', 39]]
+            .map(([titulo, c], i) => ({ titulo, url: `https://biblioteca.example.edu/pagina-${i + 1}`, consultas: c })),
+          paginas_recientes: [['Horario de atención', 0], ['Nuevos recursos electrónicos', 2], ['Servicio de préstamo', 5]]
+            .map(([titulo, d], i) => ({ titulo, url: `https://biblioteca.example.edu/reciente-${i + 1}`, actualizado: new Date(Date.now() - d * 86400000).toISOString() })),
+        },
+      },
+    });
+  }
+
+  // ── inicio ──
+  const cfg = store.get();
+  const today = new Date();
+  $('url').value = cfg.url || 'http://localhost:5678/webhook/estadisticas-asistente';
+  $('fuente').value = cfg.fuente || 'biblioteca';
+  $('top').value = cfg.top || '10';
+  $('hasta').value = isoDate(today);
+  $('desde').value = isoDate(new Date(today.getTime() - 29 * 86400000));
+
+  $('form').addEventListener('submit', generar);
+  $('btnDemo').addEventListener('click', demo);
+  $('btnPrint').addEventListener('click', () => window.print());
+  $('btnJson').addEventListener('click', () => current && download(fileBase() + '.json', JSON.stringify(current, null, 2), 'application/json'));
+  $('btnCsv').addEventListener('click', () => current && download(fileBase() + '.csv', toCsv(), 'text/csv;charset=utf-8'));
+})();
+</script>
+</body>
+</html>
