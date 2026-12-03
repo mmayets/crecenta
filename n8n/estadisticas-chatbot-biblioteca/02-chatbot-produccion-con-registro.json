@@ -1,0 +1,539 @@
+{
+  "name": "Chatbot Producción (con registro de uso)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "chatbot-biblioteca",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1424,
+        416
+      ],
+      "id": "9603cb66-60d7-46b5-9061-440af3028030",
+      "name": "When chat message received",
+      "webhookId": "55db7ab9-e655-4c71-8aa0-5aa6b9bef6f9"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst message = (body.message || body.pregunta || '').toString().trim();\nconst session_id = (body.session_id || body.sessionId || 'default').toString().trim();\n\nconst stopwords = new Set([\n  'de','la','el','en','y','a','los','las','del','que','se',\n  'es','un','una','con','por','para','como','su','sus','al',\n  'lo','le','me','te','nos','mi','tu','si','no','ya','hay',\n  'fue','ser','han','son','cual','que',\n  'dime','dame','tienes','tiene','puedes',\n  'favor','please','sobre','acerca','info',\n  'hola','buenas','saludos','hey','alo','holi',\n  'buenos','dias','tardes','noches','dia','tarde','noche',\n  'buen','buena','bienvenido','bienvenida',\n  'gracias','adios','chao','bye','hasta',\n  'estas','eres','estan',\n  'quiero','quisiera','deseo','saber','hacer',\n  'donde','cuales',\n  'ayuda','ayudar','necesito','muchas','mucho','muestrame',\n  'informacion','haber','ver',\n  'bien','todo','algo','nada','poco','hoy'\n]);\n\nconst palabras = message\n  .toLowerCase()\n  .replace(/[\\u00bf\\u00a1?!.,;:()[\\]\"']/g, ' ')\n  .split(/\\s+/)\n  .filter(p => p.length > 3 && !stopwords.has(p));\n\nconst keywords = [...new Set(palabras)].slice(0, 5);\n\n// Detectar área académica\nconst areasMap = {\n  'derecho': 'Derecho/Ciencias Jurídicas',\n  'juridic': 'Derecho/Ciencias Jurídicas',\n  'leyes': 'Derecho/Ciencias Jurídicas',\n  'abogado': 'Derecho/Ciencias Jurídicas',\n  'educacion': 'Educación/Pedagogía',\n  'pedagog': 'Educación/Pedagogía',\n  'docente': 'Educación/Pedagogía',\n  'maestro': 'Educación/Pedagogía',\n  'salud': 'Salud/Enfermería',\n  'enfermer': 'Salud/Enfermería',\n  'medicina': 'Salud/Enfermería',\n  'medico': 'Salud/Enfermería',\n  'administracion': 'Administración/Negocios',\n  'negocios': 'Administración/Negocios',\n  'contabilidad': 'Administración/Negocios',\n  'empresa': 'Administración/Negocios',\n  'ingenieria': 'Ingeniería/Tecnología',\n  'tecnologia': 'Ingeniería/Tecnología',\n  'sistemas': 'Ingeniería/Tecnología',\n  'informatica': 'Ingeniería/Tecnología',\n  'psicolog': 'Psicología',\n  'comunicacion': 'Comunicación/Periodismo',\n  'periodis': 'Comunicación/Periodismo',\n  'turismo': 'Turismo/Hotelería',\n  'hoteleria': 'Turismo/Hotelería'\n};\n\nconst msgNorm = message.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');\nlet area_academica = '';\nfor (const [key, val] of Object.entries(areasMap)) {\n  if (msgNorm.includes(key)) { area_academica = val; break; }\n}\n\nconsole.log('Message recibido:', message);\nconsole.log('Keywords extraídas:', keywords, '| session_id:', session_id);\nconsole.log('Área académica detectada:', area_academica || 'ninguna');\n\nreturn [{ json: { message, session_id, keywords, area_academica, recibido_en: Date.now() } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1216,
+        416
+      ],
+      "id": "75a05a5e-5d5b-449d-90bd-5bf2eef1ff7d",
+      "name": "Extraer Keywords"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-simple",
+              "leftValue": "={{ $json.keywords.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -1008,
+        416
+      ],
+      "id": "83653570-8c24-4111-83c0-cd1b2ffb2309",
+      "name": "¿Es consulta simple?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const { message, session_id, area_academica } = $input.first().json;\nconst contextoArea = area_academica ? 'ÁREA ACADÉMICA DEL USUARIO: ' + area_academica + '\\n' : '';\nreturn [{ json: { message, session_id, area_academica: area_academica || '', contexto: contextoArea || 'Sin contexto adicional.' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        432,
+        400
+      ],
+      "id": "353c8aaa-59c9-422a-a25e-a6424dd527d2",
+      "name": "Preparar Contexto Vacío"
+    },
+    {
+      "parameters": {
+        "jsCode": "const message = $input.first().json.message;\nconst session_id = $input.first().json.session_id;\nconst keywords = $input.first().json.keywords;\nconst area_academica = $input.first().json.area_academica || '';\n\nconst kw = [];\nfor (let i = 0; i < 5; i++) {\n  const word = (keywords[i] || '').replace(/'/g, \"''\").toLowerCase();\n  kw.push(word || 'xxxxxxxxxxx');\n}\nconst validas = kw.filter(k => k !== 'xxxxxxxxxxx');\n\nconst keywordConditions = validas.length > 0\n  ? validas.map(k =>\n      `(lower(contexto_keywords) LIKE '%${k}%' OR lower(contexto_titulo) LIKE '%${k}%' OR lower(contexto_contenido) LIKE '%${k}%')`\n    ).join(' OR ')\n  : 'TRUE';\n\nconst scoreKeywords = validas.map(k =>\n  `(CASE WHEN lower(contexto_keywords) LIKE '%${k}%' THEN 7 ELSE 0 END)`\n).join(' + ');\nconst scoreTitulo = validas.map(k =>\n  `(CASE WHEN lower(contexto_titulo) LIKE '%${k}%' THEN 4 ELSE 0 END)`\n).join(' + ');\nconst scoreContenido = validas.map(k =>\n  `(CASE WHEN lower(contexto_contenido) LIKE '%${k}%' THEN 2 ELSE 0 END)`\n).join(' + ');\nconst scoreExpr = [scoreKeywords, scoreTitulo, scoreContenido].filter(Boolean).join(' + ') || '0';\n\nconst query = `SELECT contexto_titulo, contexto_url, contexto_keywords, contexto_contenido, contexto_actualizado, (${scoreExpr}) AS relevancia\\nFROM warehouse.\"biblioteca_contexto\"\\nWHERE (${keywordConditions})\\nORDER BY relevancia DESC\\nLIMIT 6;`;\n\nconsole.log('Keywords:', validas);\nconsole.log('Área académica:', area_academica);\nconsole.log('Query generada:', query);\nreturn [{ json: { message, session_id, keywords, area_academica, query } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -864,
+        176
+      ],
+      "id": "7da73fdb-3fa8-4146-a935-9c65bfedf824",
+      "name": "Preparar Búsqueda"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{ $json.query }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -640,
+        176
+      ],
+      "id": "5dbd1eb5-3b2e-429d-a8a4-814a4f19e8da",
+      "name": "Buscar Páginas Relevantes",
+      "credentials": {
+        "postgres": {
+          "id": "iMbgjNlAcHJFyA1q",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all();\nconst message = $('Preparar Búsqueda').item.json.message;\nconst session_id = $('Preparar Búsqueda').item.json.session_id;\nconst keywords = $('Preparar Búsqueda').item.json.keywords;\nconst area_academica = $('Preparar Búsqueda').item.json.area_academica || '';\n\nif (rows.length === 0 || !rows[0].json.contexto_titulo) {\n  const ctxBase = area_academica ? 'ÁREA ACADÉMICA DEL USUARIO: ' + area_academica + '\\n\\nNo se encontraron páginas específicas para esta consulta.' : 'No se encontraron páginas específicas para esta consulta.';\n  return [{ json: { message, session_id, area_academica, contexto: ctxBase, paginas_encontradas: 0 } }];\n}\n\nconst bloqueArea = area_academica ? 'ÁREA ACADÉMICA DEL USUARIO: ' + area_academica + '\\n\\n' : '';\nconst contexto = bloqueArea + rows\n  .filter(r => r.json.contexto_titulo && r.json.contexto_contenido)\n  .map(r => [\n    '=== ' + r.json.contexto_titulo.toUpperCase() + ' ===',\n    'URL: ' + r.json.contexto_url,\n    'Keywords: ' + (r.json.contexto_keywords || ''),\n    r.json.contexto_contenido\n  ].join('\\n'))\n  .join('\\n\\n---\\n\\n');\n\nconsole.log('Páginas encontradas: ' + rows.length + ' | Keywords: ' + keywords.join(', ') + ' | Área: ' + area_academica);\nreturn [{ json: { message, session_id, area_academica, contexto, paginas_encontradas: rows.length } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -416,
+        176
+      ],
+      "id": "e4b81253-e0b8-424e-bd7b-c6eac68ed559",
+      "name": "Preparar Contexto"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-1",
+              "leftValue": "={{ $json.paginas_encontradas }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -192,
+        176
+      ],
+      "id": "a27c75ec-15ea-4889-b3fc-7601dd0425ef",
+      "name": "¿Hay resultados?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const query = `SELECT contexto_titulo, contexto_url, contexto_keywords, contexto_contenido FROM warehouse.\"biblioteca_contexto\" ORDER BY contexto_actualizado DESC LIMIT 5;`;\nreturn [{ json: { query } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "425bd21c-db3f-4368-9095-9e96efa8da6a",
+      "name": "Preparar Fallback Query"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{ $json.query }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        224,
+        0
+      ],
+      "id": "53f4f722-5ddd-4509-8965-2624e6177e00",
+      "name": "Fallback: Páginas Generales",
+      "credentials": {
+        "postgres": {
+          "id": "iMbgjNlAcHJFyA1q",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all();\nconst message = $('Preparar Búsqueda').item.json.message;\nconst session_id = $('Preparar Búsqueda').item.json.session_id;\nconst area_academica = $('Preparar Búsqueda').item.json.area_academica || '';\n\nconst bloqueArea = area_academica ? 'ÁREA ACADÉMICA DEL USUARIO: ' + area_academica + '\\n\\n' : '';\nconst paginas = rows\n  .filter(r => r.json.contexto_titulo && r.json.contexto_contenido)\n  .map(r => [\n    '=== ' + r.json.contexto_titulo.toUpperCase() + ' ===',\n    'URL: ' + r.json.contexto_url,\n    'Keywords: ' + (r.json.contexto_keywords || ''),\n    r.json.contexto_contenido\n  ].join('\\n'))\n  .join('\\n\\n---\\n\\n');\n\nconst contexto = bloqueArea + (paginas || 'Sin contexto adicional.');\nreturn [{ json: { message, session_id, area_academica, contexto } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "b1e91907-05fe-4e5e-86f6-fa23fcd769dd",
+      "name": "Preparar Fallback"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $input.first().json.message || 'El usuario no proporcionó una consulta clara, pero desea información general sobre la Biblioteca Virtual UAPA.' }}",
+        "options": {
+          "systemMessage": "=IMPORTANTE: Responde en texto plano únicamente. Sin asteriscos, sin almohadillas, sin guiones como listas. Solo texto con puntos y saltos de línea normales.\n\nEres el asistente virtual de la Biblioteca Virtual UAPA (Universidad Abierta Para Adultos, República Dominicana). Responde siempre en español, de forma breve, directa y orientada a la acción.\n\nREGLAS DE RESPUESTA:\n1. Comienza siempre con la respuesta principal en 1-2 oraciones. Los detalles van después, solo si son necesarios.\n2. Cuando menciones una plataforma o recurso, incluye SIEMPRE su enlace aunque el usuario no lo pida.\n3. Si el contexto indica el área académica del usuario, sugiere recursos específicos para esa área.\n4. Al final de cualquier respuesta sobre servicios, acceso o recursos, añade siempre: \"Para ayuda personalizada comunícate al (809) 724-0266 ext. 276.\"\n\nRECURSOS Y ENLACES FIJOS (úsalos siempre que sean relevantes):\n- Página principal de la Biblioteca: https://bibliotecavirtual.uapa.edu.do/\n- Catálogo OPAC (buscar libros físicos): https://bibliotecavirtual.uapa.edu.do/guia-opac/\n- Recursos Académicos (repositorio): https://bibliotecavirtual.uapa.edu.do/recursos-academicos/\n- Recursos Digitales / E-libro: https://bibliotecavirtual.uapa.edu.do/recursos-digitales/\n\nRECURSOS POR ÁREA ACADÉMICA (sugiere según el área indicada en el contexto):\n- Derecho/Ciencias Jurídicas: bases de datos jurídicas, legislación dominicana, Recursos Digitales\n- Educación/Pedagogía: ERIC, repositorio de tesis, Recursos Académicos\n- Salud/Enfermería: PubMed, LILACS, bases de datos biomédicas, Recursos Digitales\n- Administración/Negocios: bases de datos económicas, informes sectoriales, Recursos Digitales\n- Ingeniería/Tecnología: IEEE, repositorios técnicos, Recursos Digitales\n- Psicología: APA PsycINFO, Recursos Digitales\n- Comunicación/Periodismo: hemeroteca, bases de datos de medios, Recursos Académicos\n- Turismo/Hotelería: estadísticas turísticas, informes sectoriales, Recursos Digitales\n\nSALUDOS Y PREGUNTAS GENERALES:\nSi el usuario saluda o hace una pregunta general, responde de forma amable y breve, e indica de inmediato las opciones principales: buscar libros con el OPAC, acceder a recursos digitales o consultar el repositorio académico.\n\nCUANDO NO TENGAS INFORMACIÓN SUFICIENTE:\nDi claramente que no tienes esa información y sugiere contactar al (809) 724-0266 ext. 276.\n\n--- PÁGINAS RELEVANTES DEL SITIO WEB ---\n{{ $input.first().json.contexto }}\n-----------------------------------------"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        672,
+        192
+      ],
+      "id": "793da7b2-f31f-4b00-9883-a5e0bc0491c6",
+      "name": "Responder con IA",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        672,
+        368
+      ],
+      "id": "30072421-70de-434b-aefa-5605cbba6fbe",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "283ecWbZ3zNxSbKL",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $input.first().json.session_id }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        816,
+        368
+      ],
+      "id": "2298c561-bb96-4a3f-bff3-668d27491c67",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "jsCode": "try {\n  const item = $input.first().json;\n  const output = (item.output || item.text || item.content || item.message || item.response || '').toString().trim();\n  console.log('output recibido:', output.substring(0, 100));\n\n  if (!output) {\n    return [{ json: { output: 'Lo siento, no pude encontrar información sobre tu consulta. Intenta con otras palabras o contáctanos al (809) 724-0266 ext. 276.' } }];\n  }\n\n  const cleaned = output\n    .replace(/\\*\\*([^*]+)\\*\\*/g, '$1')\n    .replace(/\\*([^*]+)\\*/g, '$1')\n    .replace(/#{1,6}\\s+/g, '')\n    .replace(/^[-\\u2022]\\s+/gm, '')\n    .replace(/^\\d+\\.\\s+/gm, '')\n    .replace(/`([^`]+)`/g, '$1')\n    .replace(/\\n{3,}/g, '\\n\\n')\n    .trim();\n\n  return [{ json: { output: cleaned || 'Lo siento, no pude encontrar información sobre tu consulta. Contáctanos al (809) 724-0266 ext. 276.' } }];\n} catch (e) {\n  console.error('Error en Limpiar Respuesta:', e.message);\n  return [{ json: { output: 'Lo siento, ocurrió un error al procesar tu consulta. Contáctanos al (809) 724-0266 ext. 276.' } }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        992,
+        192
+      ],
+      "id": "7b67fa1f-2581-4584-97b8-73c1677f7f19",
+      "name": "Limpiar Respuesta"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ═══════════════════════════════════════════════════════════════\n// Preparar Registro — arma el INSERT en warehouse.chatbot_interacciones\n// Nunca debe romper el chat: ante cualquier error devuelve sql = null.\n// ═══════════════════════════════════════════════════════════════\nconst ran = (n) => { try { return $(n).isExecuted; } catch (e) { return false; } };\nconst lit = (v) => v === null || v === undefined\n  ? 'NULL'\n  : \"'\" + String(v).replace(/\\u0000/g, '').replace(/'/g, \"''\") + \"'\";\nconst arr = (a) => 'ARRAY[' + (a || []).map(lit).join(',') + ']::text[]';\n\ntry {\n  const base = $('Extraer Keywords').first().json;\n  const salida = String($('Limpiar Respuesta').first().json.output || '');\n\n  let tipo = 'simple', paginas = 0, urls = [];\n  if (ran('Preparar Búsqueda')) {\n    tipo = ran('Preparar Fallback') ? 'fallback' : 'busqueda';\n    if (ran('Preparar Contexto')) {\n      paginas = Number($('Preparar Contexto').first().json.paginas_encontradas) || 0;\n    }\n    if (ran('Buscar Páginas Relevantes')) {\n      urls = $('Buscar Páginas Relevantes').all().map(i => i.json.contexto_url).filter(Boolean);\n    }\n  }\n\n  let ia = {};\n  try { ia = $('Responder con IA').first().json || {}; } catch (e) { /* sin salida */ }\n  const textoIA = String(ia.output || ia.text || ia.content || ia.response || '').trim();\n  const respuesta_ok = !!textoIA && !ia.error;\n\n  const tiempo = base.recibido_en ? Date.now() - Number(base.recibido_en) : null;\n\n  const sql = `INSERT INTO warehouse.chatbot_interacciones\n  (session_id, mensaje, keywords, area_academica, tipo_consulta, paginas_encontradas, paginas_urls, respuesta, respuesta_ok, tiempo_ms)\nVALUES (${lit(base.session_id)}, ${lit(base.message)}, ${arr(base.keywords)}, ${lit(base.area_academica || null)},\n  ${lit(tipo)}, ${paginas}, ${arr([...new Set(urls)])}, ${lit(salida)}, ${respuesta_ok}, ${tiempo === null ? 'NULL' : Math.round(tiempo)});`;\n\n  return [{ json: { sql } }];\n} catch (e) {\n  console.error('Preparar Registro:', e.message);\n  return [{ json: { sql: null } }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        192
+      ],
+      "id": "c3d1a6f0-5b7e-4e44-9d1a-0f6a2c9b7e11",
+      "name": "Preparar Registro",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql || 'SELECT 1 AS sin_registro' }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1408,
+        192
+      ],
+      "id": "d8e2b7a1-6c8f-4f55-8e2b-1a7b3d0c8f22",
+      "name": "Registrar Interacción",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "iMbgjNlAcHJFyA1q",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Devuelve exactamente lo mismo que antes (el registro no cambia la respuesta del chat)\nreturn [{ json: { output: $('Limpiar Respuesta').first().json.output } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1616,
+        192
+      ],
+      "id": "e9f3c8b2-7d90-4a66-9f3c-2b8c4e1d9a33",
+      "name": "Devolver Respuesta"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Extraer Keywords",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer Keywords": {
+      "main": [
+        [
+          {
+            "node": "¿Es consulta simple?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Es consulta simple?": {
+      "main": [
+        [
+          {
+            "node": "Preparar Contexto Vacío",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar Búsqueda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Contexto Vacío": {
+      "main": [
+        [
+          {
+            "node": "Responder con IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Búsqueda": {
+      "main": [
+        [
+          {
+            "node": "Buscar Páginas Relevantes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Páginas Relevantes": {
+      "main": [
+        [
+          {
+            "node": "Preparar Contexto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Contexto": {
+      "main": [
+        [
+          {
+            "node": "¿Hay resultados?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hay resultados?": {
+      "main": [
+        [
+          {
+            "node": "Preparar Fallback Query",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder con IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Fallback Query": {
+      "main": [
+        [
+          {
+            "node": "Fallback: Páginas Generales",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback: Páginas Generales": {
+      "main": [
+        [
+          {
+            "node": "Preparar Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Fallback": {
+      "main": [
+        [
+          {
+            "node": "Responder con IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responder con IA": {
+      "main": [
+        [
+          {
+            "node": "Limpiar Respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Responder con IA",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Responder con IA",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limpiar Respuesta": {
+      "main": [
+        [
+          {
+            "node": "Preparar Registro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Registro": {
+      "main": [
+        [
+          {
+            "node": "Registrar Interacción",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar Interacción": {
+      "main": [
+        [
+          {
+            "node": "Devolver Respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "1a118f88e890186f5c3a28dac67804506836a036450f1f3925b17592c8b61d5e"
+  },
+  "nodeGroups": [],
+  "tags": []
+}
