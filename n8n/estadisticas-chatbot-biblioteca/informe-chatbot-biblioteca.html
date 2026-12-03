@@ -450,14 +450,34 @@
       if (!res.ok || !data || data.ok === false) throw new Error(data && data.mensaje ? data.mensaje : `HTTP ${res.status}`);
       render(data);
     } catch (e) {
-      const msg = e.name === 'AbortError' ? 'n8n tardó demasiado en responder.'
-        : e instanceof TypeError ? 'No se pudo conectar con n8n. Revisa la URL, que el flujo esté activo y que el webhook permita CORS (Allowed Origins = *).'
-        : e.message;
-      setStatus('err', esc(msg));
+      if (e.name === 'AbortError') setStatus('err', 'n8n tardó demasiado en responder.');
+      else if (e instanceof TypeError) setStatus('err', await diagnosticar(u.toString()));
+      else setStatus('err', esc(e.message));
     } finally {
       clearTimeout(timer);
       btn.disabled = false; btn.textContent = 'Generar informe';
     }
+  }
+
+  // ── diagnóstico cuando fetch falla sin respuesta legible ──
+  async function diagnosticar(url) {
+    const u = new URL(url), tips = [];
+    if (/\/webhook-test\//.test(u.pathname)) {
+      tips.push('Estás usando la URL de <b>prueba</b> (<code>/webhook-test/</code>). Solo funciona una vez, después de pulsar <i>Listen for test event</i>. Usa la URL de producción (<code>/webhook/</code>) con el flujo <b>activo</b>.');
+    }
+    if (location.protocol === 'https:' && u.protocol === 'http:') {
+      tips.push('Esta página está en HTTPS y n8n en HTTP: el navegador bloquea esa mezcla. Abre el HTML como archivo local o usa n8n con HTTPS.');
+    }
+    let llega = false;
+    try { await fetch(url, { mode: 'no-cors', cache: 'no-store' }); llega = true; } catch (e) { /* no llega */ }
+    if (llega) {
+      tips.push('El servidor de n8n <b>sí responde</b>, pero sin el permiso CORS. Casi siempre significa que n8n devolvió un error en lugar del informe. Puede ser que el flujo <b>no esté activo</b> (404), que la ruta no sea <code>estadisticas-chatbot-biblioteca</code>, o que un nodo falle antes de <i>Responder Informe</i> (mira <i>Executions</i> en n8n). También revisa que el nodo Webhook tenga <i>Allowed Origins (CORS)</i> = <code>*</code>.');
+    } else {
+      tips.push('El navegador <b>no llega</b> al servidor. Revisa el dominio y el puerto, que n8n esté encendido y que estés en la red o VPN correcta. Si n8n usa un certificado HTTPS propio, abre el enlace de abajo y acéptalo. Si n8n está en la red interna, Chrome puede pedir permiso de <i>acceso a la red local</i>: permítelo.');
+    }
+    return `<strong>No se pudo leer la respuesta de n8n.</strong><ul>${tips.map((t) => `<li>${t}</li>`).join('')}</ul>
+      <p style="margin:8px 0 0">Abre este enlace en una pestaña nueva para ver qué devuelve n8n. Si ves JSON con <code>"ok"</code>, el flujo funciona y el problema es solo CORS:<br>
+      <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a></p>`;
   }
 
   // ── exportaciones ──
